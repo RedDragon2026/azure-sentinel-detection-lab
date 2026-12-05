@@ -1,66 +1,36 @@
-# azure-sentinel-detection-lab
-Azure Sentinel detection lab documenting cloud security monitoring, failed-login analysis, and KQL queries.
+# Microsoft Sentinel Detection Lab
 
-# Azure Sentinel Detection Lab
+I used an Azure lab to develop a Kusto Query Language (KQL) query for investigating repeated Microsoft Entra ID sign-in failures. The first attempt exposed a troubleshooting issue with the query environment.
 
-A hands-on cloud security lab focused on reviewing Azure resources, investigating authentication activity, and using Kusto Query Language (KQL) to identify failed sign-in attempts.
+## Investigation scope
 
+| Item | Scope |
+| --- | --- |
+| Intended log source | Microsoft Entra ID sign-in logs in an Azure Log Analytics workspace |
+| Intended table | `SigninLogs` |
+| Query window | Rolling 24 hours |
+| Triage threshold | More than 10 failures for the same account and source IP |
 
-## Objectives
+## What happened
 
-- Document the Azure resources used in the lab.
-- Review the virtual machine and resource-group setup.
-- Explore failed sign-in activity using KQL.
-- Capture evidence of the lab environment and investigation steps.
+I entered the query in Azure Cloud Shell while it was running PowerShell. PowerShell tried to interpret `SigninLogs` as a command and returned a command-not-found error. It also returned parser errors on lines that began with a KQL pipe. That attempt produced no query results, so the available evidence supports a finding about where the query was run. The number of sign-in failures and whether they indicated suspicious activity remain unverified.
 
-## Environment and tools
+## Query to validate in Logs
 
-- Microsoft Azure
-- Microsoft Sentinel / Azure security monitoring tools, where configured
-- Kusto Query Language (KQL)
-- Azure virtual machine and resource group
+This reconstruction uses the table, time window, result filter, and threshold visible in the original capture. Run it as a single query in the Logs editor for a workspace that receives Entra sign-in events.
 
-## Lab evidence
-
-Screenshots are stored in the `images/` directory.
-
-### Lab environment
-
-![Azure honeypot and SOC lab overview](images/AzureHoneyPotSoc.png)
-
-![Azure resource group](images/Azure-Project-Resource-Group.png)
-
-![Azure virtual machine for the SOC project](images/AzureVM-SOC-Project.png)
-
-### Detection query
-
-![KQL query for failed logins](images/Microsoft_Azure_Project_Queries_Failed-Logins_KQL.png)
-
-## Investigation notes
-
-Use this section to summarize what the KQL query searched for, the time range selected, and what the results showed. Include only findings that you personally observed in the lab. If the query returned no results, document that accurately and explain what you checked next.
-
-## Lessons learned
-
-- Add what you learned about Azure resource organization and monitoring.
-- Explain how you validated the query and interpreted the results.
-- Note any troubleshooting steps you performed and how you resolved them.
-
-## Repository structure
-
-```text
-azure-sentinel-detection-lab/
-├── README.md
-└── images/
-    ├── AzureHoneyPotSoc.png
-    ├── Azure-Project-Resource-Group.png
-    ├── AzureVM-SOC-Project.png
-    └── Microsoft_Azure_Project_Queries_Failed-Logins_KQL.png
+```kusto
+SigninLogs
+| where TimeGenerated > ago(24h)
+| where ResultType != "0"
+| summarize FailedAttempts = count(),
+            FirstSeen = min(TimeGenerated),
+            LastSeen = max(TimeGenerated)
+    by UserPrincipalName, IPAddress
+| where FailedAttempts > 10
+| order by FailedAttempts desc
 ```
 
-## Before publishing
+Each matching row would show the number of failures for an account and IP address, along with the earliest and latest event times. Review result descriptions, application names, and nearby successful sign-ins before deciding whether to escalate. If the query returns no rows, first check that `SigninLogs` contains recent events, then run the query without the threshold to see whether any failures fall below it.
 
-- [ ] Add the four screenshots listed above to `images/`.
-- [ ] Confirm screenshots are readable and contain no sensitive information.
-- [ ] Replace the investigation-notes prompts with your actual observations.
-- [ ] Remove or revise any tool or service name that was not used in this lab.
+[Microsoft Learn reference for the SigninLogs table](https://learn.microsoft.com/azure/azure-monitor/reference/tables/signinlogs)
